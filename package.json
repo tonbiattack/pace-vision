@@ -1,0 +1,26 @@
+{
+  "name": "pace-vision",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "走り慣れたコースを目標ペースで追体験する一人称3Dペースビジョン",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "sample:gpx": "node scripts/generate-sample-gpx.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "3.2.7"
+  }
+}
