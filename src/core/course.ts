@@ -45,7 +45,7 @@ export interface CourseBounds {
 export interface Course {
   id: string;
   name: string;
-  source: 'sample' | 'gpx';
+  source: 'sample' | 'gpx' | 'map';
   origin: GeoPoint;
   runs: CourseRun[];
   /** 全 run の点を連結したもの（距離は run 内基準）。描画用。 */
@@ -80,7 +80,7 @@ export interface RawPoint {
 export interface BuildCourseInput {
   id: string;
   name: string;
-  source: 'sample' | 'gpx';
+  source: 'sample' | 'gpx' | 'map';
   runs: RawPoint[][];
   landmarks?: Array<Omit<Landmark, 'distanceM'> & { distanceM: number }>;
   warnings?: string[];
