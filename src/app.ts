@@ -4,7 +4,8 @@ import type { RunStatus } from './core/engine';
 import { poseAt } from './core/course';
 import type { Course } from './core/course';
 import { parseGpxFile } from './core/gpx';
-import { DEFAULT_PACE_SEC, clampPace, formatDistance } from './core/pace';
+import { compareRun, parseActualRun, type ActualRun } from './core/actual-run';
+import { DEFAULT_PACE_SEC, clampPace, formatDistance, formatDuration, formatPace } from './core/pace';
 import { buildSampleCourse } from './core/sample';
 import { RunnerCamera } from './scene/camera';
 import { World } from './scene/world';
@@ -34,6 +35,7 @@ export class App {
   private firstFrame = true;
   private stopped = false;
   private lastStatus: RunStatus = 'ready';
+  private actualRun: ActualRun | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -64,6 +66,9 @@ export class App {
       onPaceChange: (pace) => this.setPace(pace),
       onCourseFile: (file) => void this.loadGpx(file),
       onSampleCourse: () => this.loadSample(),
+      onActualFile: (file) => void this.loadActualFile(file),
+      onSampleActual: () => void this.loadSampleActual(),
+      onOpenCompare: () => this.openCompare(),
       onToggleTimeOfDay: () => this.toggleTimeOfDay(),
       onSettingsChange: (settings) => this.applySettings(settings),
     });
@@ -259,6 +264,74 @@ export class App {
     this.ui.toast('サンプルコース（多摩川河川敷）に戻しました。');
   }
 
+  // ------------------------------------------------------------- comparison
+
+  private async loadActualFile(file: File): Promise<void> {
+    this.ui.setActualStatus(`${file.name} を解析しています…`);
+    await nextPaint();
+    try {
+      const result = await parseActualRunFile(file);
+      if (!result.run) {
+        this.actualRun = null;
+        this.ui.setActualStatus(result.error ?? '実測 GPX を読み込めませんでした。', 'error');
+        this.ui.toast(result.error ?? '実測 GPX を読み込めませんでした。', 'error');
+        return;
+      }
+      this.actualRun = result.run;
+      this.ui.setActualStatus(
+        `実測「${result.run.name}」 ${formatPace(result.run.averagePaceSecPerKm)} /km・${formatDistance(
+          result.run.totalDistanceM,
+        )}（${formatDuration(result.run.durationSec)}）`,
+        'ready',
+      );
+      this.ui.toast(`実測「${result.run.name}」を読み込みました。比較を表示できます。`);
+    } catch (error) {
+      this.actualRun = null;
+      const message = error instanceof Error ? error.message : '実測 GPX の読み込みに失敗しました。';
+      this.ui.setActualStatus(message, 'error');
+      this.ui.toast(message, 'error');
+    }
+  }
+
+  private async loadSampleActual(): Promise<void> {
+    if (!this.course.id.startsWith('sample:')) {
+      this.loadSample();
+    }
+    try {
+      const url = new URL('sample-actual.gpx', document.baseURI).href;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`サンプル実測を取得できませんでした（HTTP ${response.status}）`);
+      const text = await response.text();
+      const result = parseActualRun(text, { fileName: 'sample-actual.gpx' });
+      if (!result.run) {
+        this.actualRun = null;
+        this.ui.setActualStatus(result.error ?? 'サンプル実測を読み込めませんでした。', 'error');
+        return;
+      }
+      this.actualRun = result.run;
+      this.ui.setActualStatus(
+        `実測「${result.run.name}」 ${formatPace(result.run.averagePaceSecPerKm)} /km・${formatDistance(
+          result.run.totalDistanceM,
+        )}（${formatDuration(result.run.durationSec)}）`,
+        'ready',
+      );
+    } catch (error) {
+      this.actualRun = null;
+      this.ui.setActualStatus(
+        error instanceof Error ? error.message : 'サンプル実測の読み込みに失敗しました。',
+        'error',
+      );
+    }
+  }
+
+  private openCompare(): void {
+    if (!this.actualRun) {
+      this.ui.toast('先に実測 GPX を読み込んでください。', 'error');
+      return;
+    }
+    this.ui.showComparison(compareRun(this.actualRun, this.engine.paceSecPerKm, this.course.totalDistanceM));
+  }
+
   private replaceCourse(course: Course): void {
     const pace = this.engine.paceSecPerKm;
     this.engine.pause();
@@ -269,6 +342,8 @@ export class App {
 
     this.course = course;
     this.engine = new PaceEngine({ totalDistanceM: course.totalDistanceM, paceSecPerKm: pace });
+    this.actualRun = null;
+    this.ui.setActualStatus('未読み込み');
     this.lastDistanceM = 0;
     this.ui.setCourse(course);
     this.ui.setPace(pace);
@@ -401,4 +476,9 @@ function nextPaint(): Promise<void> {
   return new Promise((resolve) => {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
   });
+}
+
+async function parseActualRunFile(file: File): Promise<ReturnType<typeof parseActualRun>> {
+  const text = await file.text();
+  return parseActualRun(text, { fileName: file.name });
 }

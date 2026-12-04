@@ -8,6 +8,7 @@ import {
 } from '../core/pace';
 import type { Course } from '../core/course';
 import type { RunStatus } from '../core/engine';
+import type { RunComparison } from '../core/actual-run';
 
 export interface UiSettings {
   bob: boolean;
@@ -33,6 +34,9 @@ export interface UiCallbacks {
   onPaceChange: (paceSecPerKm: number) => void;
   onCourseFile: (file: File) => void;
   onSampleCourse: () => void;
+  onActualFile: (file: File) => void;
+  onSampleActual: () => void;
+  onOpenCompare: () => void;
   onToggleTimeOfDay: () => void;
   onSettingsChange: (settings: UiSettings) => void;
 }
@@ -59,6 +63,7 @@ export class Ui {
     this.applySettingsToInputs();
     this.bindSettingsPanel();
     this.bindHelp();
+    this.bindCompare();
     this.bindDropZone();
     this.bindProgress();
     this.setHudVisible(true);
@@ -164,6 +169,112 @@ export class Ui {
     return { ...this.settings };
   }
 
+  /** 比較モードの読み込み状態を表示する。 */
+  setActualStatus(text: string, state: 'empty' | 'ready' | 'error' = 'empty'): void {
+    const status = this.$('actual-status');
+    status.textContent = text;
+    status.classList.toggle('is-ready', state === 'ready');
+    status.classList.toggle('is-error', state === 'error');
+    (this.$('btn-compare') as HTMLButtonElement).disabled = state !== 'ready';
+  }
+
+  /** 比較結果をモーダルに表示する。 */
+  showComparison(comparison: RunComparison): void {
+    const modal = this.$('compare');
+    const summary = this.$('compare-summary');
+    summary.replaceChildren();
+
+    const direction = comparison.averageDeltaSecPerKm;
+    const tone = direction < -1 ? 'ahead' : direction > 1 ? 'behind' : 'even';
+    const chip = (label: string, value: string, kind?: 'ahead' | 'behind' | 'even') => {
+      const box = document.createElement('div');
+      box.className = 'compare-chip';
+      if (kind) box.classList.add(`is-${kind}`);
+      const dt = document.createElement('span');
+      dt.textContent = label;
+      const dd = document.createElement('strong');
+      dd.textContent = value;
+      box.append(dt, dd);
+      summary.append(box);
+    };
+    chip('目標ペース', `${formatPace(comparison.targetPaceSecPerKm)} /km`);
+    chip('実測ペース', `${formatPace(Math.round(comparison.actual.averagePaceSecPerKm))} /km`, tone);
+    chip('平均差', formatDelta(comparison.averageDeltaSecPerKm), tone);
+    chip('ゴール差', formatDelta(comparison.goalDeltaSec), comparison.goalDeltaSec < -1 ? 'ahead' : comparison.goalDeltaSec > 1 ? 'behind' : 'even');
+    chip('実測タイム', formatDuration(comparison.actual.durationSec));
+
+    const chart = this.$('compare-chart');
+    chart.replaceChildren();
+    const maxAbs = Math.max(1, ...comparison.splits.map((split) => Math.abs(split.deltaSec ?? 0)));
+    for (const split of comparison.splits) {
+      const row = document.createElement('div');
+      row.className = 'compare-bar-row';
+
+      const label = document.createElement('span');
+      label.className = 'compare-bar-label';
+      label.textContent = split.distanceM >= comparison.totalDistanceM - 1 ? 'FINISH' : formatDistance(split.distanceM);
+
+      const track = document.createElement('span');
+      track.className = 'compare-bar-track';
+      const center = document.createElement('span');
+      center.className = 'compare-bar-center';
+      track.append(center);
+
+      if (split.deltaSec !== null) {
+        const bar = document.createElement('span');
+        const behind = split.deltaSec > 0;
+        bar.className = `compare-bar ${behind ? 'is-behind' : 'is-ahead'}`;
+        const width = Math.max(2, (Math.abs(split.deltaSec) / maxAbs) * 50);
+        bar.style.width = `${width}%`;
+        if (behind) bar.style.left = '50%';
+        else bar.style.right = '50%';
+        track.append(bar);
+      }
+
+      const value = document.createElement('span');
+      value.className = 'compare-bar-value';
+      value.textContent = split.deltaSec === null ? '—' : formatDelta(split.deltaSec);
+      value.classList.toggle('is-behind', (split.deltaSec ?? 0) > 1);
+      value.classList.toggle('is-ahead', (split.deltaSec ?? 0) < -1);
+
+      row.append(label, track, value);
+      chart.append(row);
+    }
+
+    const rows = this.$('compare-rows');
+    rows.replaceChildren();
+    for (const split of comparison.splits) {
+      const tr = document.createElement('tr');
+      const cells: Array<[string, string?]> = [
+        [split.distanceM >= comparison.totalDistanceM - 1 ? `ゴール ${formatDistance(split.distanceM)}` : formatDistance(split.distanceM)],
+        [formatDuration(split.targetSec)],
+        [split.actualSec === null ? '—' : formatDuration(split.actualSec)],
+        [split.deltaSec === null ? '—' : formatDelta(split.deltaSec), split.deltaSec !== null && split.deltaSec < -1 ? 'is-ahead' : split.deltaSec !== null && split.deltaSec > 1 ? 'is-behind' : 'is-even'],
+      ];
+      for (const [text, className] of cells) {
+        const td = document.createElement('td');
+        td.textContent = text;
+        if (className) td.className = className;
+        tr.append(td);
+      }
+      rows.append(tr);
+    }
+
+    const note = this.$('compare-note');
+    const parts: string[] = [
+      `実測「${comparison.actual.name}」と、同じ距離を ${formatPace(comparison.targetPaceSecPerKm)} /km で走った場合の比較です。`,
+      'マイナス（緑）は目標より速い、プラス（黄）は遅いことを示します。',
+    ];
+    if (comparison.actual.missingTimePoints > 0) {
+      parts.push(`時刻の無い点が ${comparison.actual.missingTimePoints} 件あったため、前後の時刻から補間しました。`);
+    }
+    parts.push(...comparison.warnings.filter((warning) => !warning.includes('補間')));
+    note.textContent = parts.join(' ');
+
+    modal.hidden = false;
+    this.$('btn-close-compare').focus();
+  }
+
   // --------------------------------------------------------------- controls
 
   private bindControls(): void {
@@ -220,6 +331,15 @@ export class Ui {
       if (file) this.callbacks.onCourseFile(file);
       fileInput.value = '';
     });
+
+    const actualInput = this.$('actual-input') as HTMLInputElement;
+    actualInput.addEventListener('change', () => {
+      const file = actualInput.files?.[0];
+      if (file) this.callbacks.onActualFile(file);
+      actualInput.value = '';
+    });
+    this.$('btn-sample-actual').addEventListener('click', () => this.callbacks.onSampleActual());
+    this.$('btn-compare').addEventListener('click', () => this.callbacks.onOpenCompare());
   }
 
   // ---------------------------------------------------------------- presets
@@ -492,6 +612,22 @@ export class Ui {
     });
   }
 
+  // ----------------------------------------------------------------- compare
+
+  private bindCompare(): void {
+    const modal = this.$('compare');
+    const close = () => {
+      modal.hidden = true;
+    };
+    this.$('btn-close-compare').addEventListener('click', close);
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal) close();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !modal.hidden) close();
+    });
+  }
+
   // ------------------------------------------------------------------- drop
 
   private bindDropZone(): void {
@@ -539,4 +675,14 @@ function hasFiles(event: DragEvent): boolean {
   const types = event.dataTransfer?.types;
   if (!types) return false;
   return Array.from(types).includes('Files');
+}
+
+/** 秒差を「+1:23」「−0:08」の形にする（0 付近は ±0:00）。 */
+function formatDelta(seconds: number): string {
+  if (!Number.isFinite(seconds) || Math.abs(seconds) < 0.5) return '±0:00';
+  const sign = seconds < 0 ? '−' : '+';
+  const total = Math.round(Math.abs(seconds));
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  return `${sign}${minutes}:${String(rest).padStart(2, '0')}`;
 }
