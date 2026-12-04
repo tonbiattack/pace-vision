@@ -8,7 +8,7 @@ export default defineConfig({
     port: 5173,
     watch: {
       // エディタが作る一時ファイルを監視すると Windows で EBUSY になるため除外する
-      ignored: ['**/.*.tmpdir/**', '**/*.tmp', '**/dist/**'],
+      ignored: [/\.tmpdir/, /\.tmp$/, '**/dist/**', '**/node_modules/**'],
     },
   },
   build: {

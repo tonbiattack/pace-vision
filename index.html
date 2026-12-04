@@ -167,6 +167,25 @@
             <button id="btn-sample" class="btn btn-ghost btn-block" type="button">サンプルコースに戻す</button>
           </section>
 
+          <section class="settings-group">
+            <h3>比較モード（実測走行）</h3>
+            <p class="settings-note">
+              タイムスタンプ付きの GPX を読み込むと、同じコースを目標ペースで走った場合との到達差を表示します。ファイルはブラウザ内で処理し、外部送信しません。
+            </p>
+            <div class="file-row">
+              <span>
+                <strong>実測 GPX を読み込む</strong>
+                <small>10MB / 10万点まで。時刻データが必要です。</small>
+              </span>
+              <input id="actual-input" type="file" accept=".gpx,application/gpx+xml,application/xml" />
+            </div>
+            <p id="actual-status" class="actual-status">未読み込み</p>
+            <div class="compare-actions">
+              <button id="btn-sample-actual" class="btn btn-ghost" type="button">サンプル実測で試す</button>
+              <button id="btn-compare" class="btn btn-ghost" type="button" disabled>比較を表示</button>
+            </div>
+          </section>
+
           <section class="settings-group settings-about">
             <h3>このアプリについて</h3>
             <p>
@@ -205,6 +224,31 @@
               一時停止中は距離も時間も進みません。走行中にペースを変えても位置は飛びません。タブを離れると自動で一時停止し、戻ると再開します。
             </p>
           </div>
+        </div>
+      </div>
+
+      <div id="compare" class="modal" role="dialog" aria-modal="true" aria-labelledby="compare-title" hidden>
+        <div class="modal-card modal-wide">
+          <div class="settings-head">
+            <h2 id="compare-title">実測と目標ペースの比較</h2>
+            <button id="btn-close-compare" class="icon-btn" type="button" aria-label="閉じる">×</button>
+          </div>
+          <div id="compare-summary" class="compare-summary"></div>
+          <div id="compare-chart" class="compare-chart" aria-hidden="true"></div>
+          <div class="table-wrap">
+            <table class="splits">
+              <thead>
+                <tr>
+                  <th scope="col">地点</th>
+                  <th scope="col">目標</th>
+                  <th scope="col">実測</th>
+                  <th scope="col">差</th>
+                </tr>
+              </thead>
+              <tbody id="compare-rows"></tbody>
+            </table>
+          </div>
+          <p id="compare-note" class="modal-note"></p>
         </div>
       </div>
 

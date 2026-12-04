@@ -117,8 +117,65 @@ ${points}
 
   let total = 0;
   for (let i = 1; i < track.length; i++) total += haversine(track[i - 1], track[i]);
+
+  // 実測走行のサンプル: 同じコースを 5:52 前後で走り、1.6km 付近で 10 秒停止する。
+  const actualPoints = buildActualTrack(track);
+  const actualGpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="pace-vision sample generator"
+     xmlns="http://www.topografix.com/GPX/1/1"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+     xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
+  <metadata>
+    <name>サンプル実測走行（5:52 前後）</name>
+    <desc>Pace Vision の比較モード用サンプル。1.6km 付近で 10 秒停止する想定の架空データです。</desc>
+  </metadata>
+  <trk>
+    <name>サンプル実測走行（5:52 前後）</name>
+    <trkseg>
+${actualPoints}
+    </trkseg>
+  </trk>
+</gpx>
+`;
+  const actualOut = resolve(here, '..', 'public', 'sample-actual.gpx');
+  writeFileSync(actualOut, actualGpx, 'utf8');
+
   console.log(`wrote ${out}`);
   console.log(`points: ${track.length}, distance: ${(total / 1000).toFixed(2)} km`);
+  console.log(`wrote ${actualOut}`);
+}
+
+/**
+ * 実測走行サンプル: 区間ごとにペースを変え、1.6km 付近に 10 秒の停止を入れる。
+ * ペースは「秒/km」。
+ */
+function buildActualTrack(track) {
+  const start = new Date('2026-11-01T06:00:00Z');
+  const paceAt = (d) => {
+    if (d < 800) return 348;
+    if (d < 1600) return 344;
+    if (d < 2200) return 360;
+    return 362;
+  };
+  let distance = 0;
+  let elapsed = 0;
+  const rows = [];
+  for (let i = 0; i < track.length; i++) {
+    if (i > 0) {
+      const ds = haversine(track[i - 1], track[i]);
+      elapsed += (ds / 1000) * paceAt(distance);
+      distance += ds;
+      if (distance >= 1600 && distance - ds < 1600) elapsed += 10;
+    }
+    const [lat, lon] = track[i];
+    const ele = 10 + Math.sin(i / 24) * 1.6 + Math.sin(i / 7) * 0.35;
+    const time = new Date(start.getTime() + elapsed * 1000).toISOString();
+    rows.push(`      <trkpt lat="${lat.toFixed(7)}" lon="${lon.toFixed(7)}">
+        <ele>${ele.toFixed(1)}</ele>
+        <time>${time}</time>
+      </trkpt>`);
+  }
+  return rows.join('\n');
 }
 
 main();
