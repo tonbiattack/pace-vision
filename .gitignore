@@ -6,3 +6,6 @@ coverage/
 .issues.json
 .shots/
 .vite/
+
+# Overpass の生データ（再生成可能なのでコミットしない）
+.data/

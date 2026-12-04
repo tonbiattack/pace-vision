@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { makeCloudTexture } from './textures';
 
 /**
  * 空・星・太陽/月・フォグ・ライトをまとめて扱う。
@@ -27,7 +28,7 @@ const DAY: Palette = {
   sunIntensity: 2.7,
   hemiSky: 0xbdd9ef,
   hemiGround: 0x6b7854,
-  hemiIntensity: 0.68,
+  hemiIntensity: 0.74,
   stars: 0,
 };
 
@@ -58,6 +59,8 @@ export class Sky {
   private readonly starMaterial: THREE.PointsMaterial;
   private readonly sunSprite: THREE.Sprite;
   private readonly moonSprite: THREE.Sprite;
+  private readonly cloudMaterial: THREE.MeshBasicMaterial;
+  private readonly clouds: THREE.Mesh[] = [];
   private readonly scene: THREE.Scene;
 
   private readonly colorA = new THREE.Color();
@@ -164,6 +167,38 @@ export class Sky {
     this.moonSprite.position.copy(this.moonDirection).multiplyScalar(1150);
     this.group.add(this.moonSprite);
 
+    // 雲の層（カメラの上空に薄い板を何枚か置く）
+    this.cloudMaterial = new THREE.MeshBasicMaterial({
+      map: makeCloudTexture(),
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+    const cloudGeometry = new THREE.PlaneGeometry(1, 1);
+    const cloudRandom = (() => {
+      let seed = 0x51ce;
+      return () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+    })();
+    for (let i = 0; i < 7; i += 1) {
+      const cloud = new THREE.Mesh(cloudGeometry, this.cloudMaterial);
+      cloud.rotation.x = -Math.PI / 2;
+      cloud.position.set(
+        (cloudRandom() - 0.5) * 1200,
+        150 + cloudRandom() * 90,
+        (cloudRandom() - 0.5) * 1200,
+      );
+      const scale = 220 + cloudRandom() * 260;
+      cloud.scale.set(scale, scale * (0.55 + cloudRandom() * 0.25), 1);
+      cloud.renderOrder = -9;
+      this.clouds.push(cloud);
+      this.group.add(cloud);
+    }
+
     scene.add(this.group);
 
     // ライト
@@ -205,6 +240,12 @@ export class Sky {
     this.sun.target.position.set(focus.x, 0, focus.z);
     this.sun.position.copy(focus).addScaledVector(this.sunDirection, 130);
     this.sun.target.updateMatrixWorld();
+
+    for (const cloud of this.clouds) {
+      cloud.position.x += dt * 1.6;
+      if (cloud.position.x > 780) cloud.position.x = -780;
+    }
+
     return this.current;
   }
 
@@ -256,6 +297,11 @@ export class Sky {
     sunMaterial.opacity = Math.max(0, 1 - eased * 1.6);
     const moonMaterial = this.moonSprite.material as THREE.SpriteMaterial;
     moonMaterial.opacity = Math.max(0, eased * 1.4 - 0.25);
+
+    this.cloudMaterial.opacity = 0.52 * (1 - eased * 0.88);
+    this.cloudMaterial.color
+      .copy(this.colorA.setHex(0xffffff))
+      .lerp(this.colorB.setHex(0x1b2636), eased);
 
     this.scratch.copy(this.sunDirection);
     this.sunSprite.position.copy(this.scratch).multiplyScalar(1150);

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Course } from '../core/course';
 import { disposeObject } from './geom';
 import { buildLandmarks } from './landmarks';
+import { buildOsmBuildings } from './osm-buildings';
 import { buildProps } from './props';
 import { buildRoad } from './road';
 import { Sky } from './sky';
@@ -20,6 +21,8 @@ export class World {
   private readonly lampMaterial: THREE.MeshStandardMaterial;
   private readonly reflectorMaterial: THREE.MeshStandardMaterial;
   private readonly lampGlowMaterial: THREE.PointsMaterial;
+  private readonly osmMaterial: THREE.MeshStandardMaterial | null;
+  private readonly water: THREE.Mesh | null;
   private elapsedSec = 0;
 
   constructor(scene: THREE.Scene, course: Course) {
@@ -30,6 +33,7 @@ export class World {
 
     const terrain = buildTerrain(course);
     this.root.add(terrain.group);
+    this.water = terrain.water;
 
     const road = buildRoad(course);
     this.root.add(road);
@@ -40,7 +44,16 @@ export class World {
     this.reflectorMaterial = props.reflectorMaterial;
     this.lampGlowMaterial = props.lampGlowMaterial;
 
-    const landmarks = buildLandmarks(course);
+    // 河川敷は OSM の実フットプリントで市街地を作る
+    if (course.environment === 'riverside') {
+      const osm = buildOsmBuildings(course);
+      this.root.add(osm.group);
+      this.osmMaterial = osm.material;
+    } else {
+      this.osmMaterial = null;
+    }
+
+    const landmarks = buildLandmarks(course, terrain.heightAt);
     this.root.add(landmarks.group);
     this.landmarkUpdate = landmarks.update;
 
@@ -63,6 +76,15 @@ export class World {
     this.lampMaterial.emissiveIntensity = lampPower * 2.6;
     this.reflectorMaterial.emissiveIntensity = lampPower * 2.2;
     this.lampGlowMaterial.opacity = lampPower * 0.85;
+    if (this.osmMaterial) this.osmMaterial.emissiveIntensity = lampPower * 0.62;
+
+    if (this.water) {
+      const material = this.water.material as THREE.MeshStandardMaterial;
+      if (material.normalMap) {
+        material.normalMap.offset.x += dt * 0.006;
+        material.normalMap.offset.y += dt * 0.003;
+      }
+    }
 
     this.landmarkUpdate(this.elapsedSec);
   }

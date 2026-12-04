@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { resampleCourse } from '../core/course';
 import type { Course, Pose } from '../core/course';
-import { leftOf, offsetPoint } from './geom';
+import { offsetPoint } from './geom';
 import { mulberry } from './terrain';
 import { makeGlowTexture } from './textures';
 
@@ -23,6 +23,14 @@ interface Placement {
   random: number;
 }
 
+/** 樹冠のひとかたまり。低ポリの球をずらして重ね、円錐より自然な輪郭にする。 */
+function crownGeometry(radius: number, ox: number, oy: number, oz: number): THREE.IcosahedronGeometry {
+  const geometry = new THREE.IcosahedronGeometry(radius, 1);
+  geometry.scale(1, 0.82, 1);
+  geometry.translate(ox, oy, oz);
+  return geometry;
+}
+
 /**
  * 街路樹・建物・街灯・路側ポストなどの周辺物。
  * インスタンスメッシュで描画数を抑える。
@@ -36,7 +44,7 @@ export function buildProps(course: Course, heightAt: (lateral: number) => number
 
   // ---------------------------------------------------------------- 街路樹
   const treePlacements: Placement[] = [];
-  const treeSides = riverside ? [-16, -24, 6.4, 92, 104] : [-18, -30, 18, 30];
+  const treeSides = riverside ? [-34, -48, 11, 30, 52] : [-18, -30, 18, 30];
   for (let d = 8; d < course.totalDistanceM - 8; d += 11) {
     const base = sampleAt(samples, d);
     if (!base) continue;
@@ -52,57 +60,105 @@ export function buildProps(course: Course, heightAt: (lateral: number) => number
     }
   }
 
-  const trunkGeometry = new THREE.CylinderGeometry(0.16, 0.24, 2.6, 5);
-  trunkGeometry.translate(0, 1.3, 0);
-  const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1, flatShading: true });
+  const trunkGeometry = new THREE.CylinderGeometry(0.14, 0.26, 3.4, 6);
+  trunkGeometry.translate(0, 1.7, 0);
+  const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x584734, roughness: 1, flatShading: true });
   const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, treePlacements.length);
 
-  const crownGeometry = new THREE.ConeGeometry(1.7, 4.6, 6);
-  crownGeometry.translate(0, 4.2, 0);
   const crownMaterial = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.95,
     flatShading: true,
   });
-  const crowns = new THREE.InstancedMesh(crownGeometry, crownMaterial, treePlacements.length);
+  const crownGeometries = [
+    crownGeometry(2.05, 0, 4.75, 0),
+    crownGeometry(1.35, 0.95, 4.05, 0.4),
+    crownGeometry(1.2, -0.85, 4.35, -0.45),
+  ];
+  const crownMeshes = crownGeometries.map(
+    (geometry) => new THREE.InstancedMesh(geometry, crownMaterial, treePlacements.length),
+  );
 
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
-  const crownPalette = [0x4f7a3f, 0x5c8a47, 0x446b39, 0x668f4c];
+  const crownPalette = [0x4a6b39, 0x557a41, 0x3f5e33, 0x5e8148];
 
   treePlacements.forEach((p, i) => {
-    const left = leftOf(p.pose.fx, p.pose.fz);
     const point = offsetPoint(p.pose, p.lateral, 0);
     const x = point.x + p.jitterX;
     const z = point.z + p.jitterZ;
     const ground = p.pose.y + heightAt(p.lateral);
-    const scale = 0.75 + p.random * 0.7;
+    const scale = 0.78 + p.random * 0.72;
 
     dummy.position.set(x, ground, z);
     dummy.rotation.set(0, p.random * Math.PI * 2, 0);
     dummy.scale.setScalar(scale);
     dummy.updateMatrix();
     trunks.setMatrixAt(i, dummy.matrix);
-    crowns.setMatrixAt(i, dummy.matrix);
+
     color
       .setHex(crownPalette[Math.floor(p.random * crownPalette.length) % crownPalette.length]!)
       .multiplyScalar(0.9 + p.random * 0.2);
-    crowns.setColorAt(i, color);
-    // 使わない変数警告を避ける（left は将来の向き調整用）
-    void left;
+    for (const crown of crownMeshes) {
+      crown.setMatrixAt(i, dummy.matrix);
+      crown.setColorAt(i, color);
+    }
   });
 
   trunks.castShadow = true;
-  crowns.castShadow = true;
-  crowns.receiveShadow = true;
+  for (const crown of crownMeshes) {
+    crown.castShadow = true;
+    crown.receiveShadow = true;
+    crown.instanceMatrix.needsUpdate = true;
+    if (crown.instanceColor) crown.instanceColor.needsUpdate = true;
+    group.add(crown);
+  }
   trunks.instanceMatrix.needsUpdate = true;
-  crowns.instanceMatrix.needsUpdate = true;
-  if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
-  group.add(trunks, crowns);
+  group.add(trunks);
+
+  // 低木（堤防の法面に点々と置く）
+  const shrubGeometry = new THREE.IcosahedronGeometry(0.95, 0);
+  shrubGeometry.scale(1.35, 0.8, 1.35);
+  const shrubMaterial = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 1,
+    flatShading: true,
+  });
+  const shrubPlacements: Placement[] = [];
+  for (let d = 6; d < course.totalDistanceM - 6; d += 13) {
+    const base = sampleAt(samples, d);
+    if (!base) continue;
+    shrubPlacements.push({
+      pose: base,
+      lateral: riverside ? 7.2 : 9.5,
+      jitterX: (rand() - 0.5) * 1.6,
+      jitterZ: (rand() - 0.5) * 3,
+      random: rand(),
+    });
+  }
+  const shrubs = new THREE.InstancedMesh(shrubGeometry, shrubMaterial, shrubPlacements.length);
+  shrubPlacements.forEach((p, i) => {
+    const point = offsetPoint(p.pose, p.lateral, 0);
+    const ground = p.pose.y + heightAt(p.lateral);
+    dummy.position.set(point.x + p.jitterX, ground, point.z + p.jitterZ);
+    dummy.rotation.set(0, p.random * Math.PI * 2, 0);
+    dummy.scale.setScalar(0.55 + p.random * 0.55);
+    dummy.updateMatrix();
+    shrubs.setMatrixAt(i, dummy.matrix);
+    color.setHex(crownPalette[Math.floor(p.random * crownPalette.length) % crownPalette.length]!).multiplyScalar(0.82);
+    shrubs.setColorAt(i, color);
+  });
+  shrubs.castShadow = true;
+  shrubs.receiveShadow = true;
+  shrubs.instanceMatrix.needsUpdate = true;
+  if (shrubs.instanceColor) shrubs.instanceColor.needsUpdate = true;
+  group.add(shrubs);
 
   // ---------------------------------------------------------------- 建物
+  // 建物は河川敷では OSM の実データ（osm-buildings.ts）を使う。
+  // GPX の任意コースだけ、簡易的な箱を並べる。
   const buildingPlacements: Placement[] = [];
-  const buildingSides = riverside ? [-46, -62, -80, 168, 196] : [-72, -96, 72, 96];
+  const buildingSides = riverside ? [] : [-72, -96, 72, 96];
   for (let d = 10; d < course.totalDistanceM - 10; d += 22) {
     const base = sampleAt(samples, d);
     if (!base) continue;
