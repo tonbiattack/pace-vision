@@ -102,7 +102,7 @@ export function buildProps(course: Course, heightAt: (lateral: number) => number
 
   // ---------------------------------------------------------------- 建物
   const buildingPlacements: Placement[] = [];
-  const buildingSides = riverside ? [-46, -62, -80, 168, 196] : [-58, -80, 58, 80];
+  const buildingSides = riverside ? [-46, -62, -80, 168, 196] : [-72, -96, 72, 96];
   for (let d = 10; d < course.totalDistanceM - 10; d += 22) {
     const base = sampleAt(samples, d);
     if (!base) continue;
@@ -132,7 +132,7 @@ export function buildProps(course: Course, heightAt: (lateral: number) => number
   buildingPlacements.forEach((p, i) => {
     const point = offsetPoint(p.pose, p.lateral, 0);
     const ground = p.pose.y + heightAt(p.lateral);
-    const height = 5 + p.random * 26;
+    const height = riverside ? 5 + p.random * 26 : 4 + p.random * 17;
     const width = 6 + p.random * 9;
     const depth = 6 + p.random * 9;
 
