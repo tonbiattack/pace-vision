@@ -11,9 +11,12 @@ export interface LandmarksResult {
 
 /**
  * コース上の目印（橋・新幹線高架・河川敷グラウンド・スタート/ゴール）。
- * 距離は course.landmarks の distanceM に従う。
+ * 距離は course.landmarks の distanceM に従う。heightAt は地形の高さ。
  */
-export function buildLandmarks(course: Course): LandmarksResult {
+export function buildLandmarks(
+  course: Course,
+  heightAt: (lateral: number) => number,
+): LandmarksResult {
   const group = new THREE.Group();
   group.name = 'landmarks';
 
@@ -66,14 +69,14 @@ export function buildLandmarks(course: Course): LandmarksResult {
       const pose = poseAt(course, landmark.distanceM);
       if (!pose) continue;
       const accent = landmark.name.includes('丸子') ? '#7fb4dc' : '#8fbfa2';
-      const bridge = buildBridge(landmark.name, accent);
+      const bridge = buildBridge(landmark.name, accent, heightAt);
       attach(pose, bridge);
       group.add(bridge);
       addSign(landmark, accent);
     } else if (landmark.type === 'shinkansen') {
       const pose = poseAt(course, landmark.distanceM);
       if (!pose) continue;
-      const viaduct = buildViaduct();
+      const viaduct = buildViaduct(heightAt);
       attach(pose, viaduct.group);
       trains.push({ group: viaduct.train, offset: viaduct.offset });
       group.add(viaduct.group);
@@ -81,7 +84,7 @@ export function buildLandmarks(course: Course): LandmarksResult {
     } else if (landmark.type === 'park') {
       const pose = poseAt(course, landmark.distanceM);
       if (!pose) continue;
-      const park = buildPark();
+      const park = buildPark(heightAt(43) - pose.y);
       attach(pose, park);
       group.add(park);
       addSign(landmark, '#b6f36b');
@@ -151,7 +154,7 @@ export function buildLandmarks(course: Course): LandmarksResult {
       const p = t / 11;
       // 左岸（+x）から右岸（-x）へ。加減速風に少しだけイージング。
       const eased = p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
-      train.group.position.x = 190 - eased * 380;
+      train.group.position.x = 380 - eased * 460;
     }
   };
 
@@ -163,47 +166,50 @@ function attach(pose: Pose, object: THREE.Object3D): void {
   object.rotation.y = pose.headingRad;
 }
 
-function buildBridge(name: string, accent: string): THREE.Group {
+function buildBridge(name: string, accent: string, heightAt: (lateral: number) => number): THREE.Group {
   const group = new THREE.Group();
   group.name = `bridge:${name}`;
 
-  const deckMaterial = new THREE.MeshStandardMaterial({ color: 0x666d6d, roughness: 0.85 });
+  const deckMaterial = new THREE.MeshStandardMaterial({ color: 0x777d7c, roughness: 0.85 });
   const steelMaterial = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.65, metalness: 0.25 });
-  const pierMaterial = new THREE.MeshStandardMaterial({ color: 0x9a9a92, roughness: 0.9 });
+  const pierMaterial = new THREE.MeshStandardMaterial({ color: 0xa3a299, roughness: 0.92 });
 
-  const span = 156;
-  // デッキは走路の上をまたぐ位置から始める（走路は橋の下をくぐる）。
-  // 長いデッキの影は路面を不自然に覆うため、影は橋脚側に任せる。
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(span, 0.7, 7.4), deckMaterial);
-  deck.position.set(-12 + span / 2, 4.15, 0);
+  // 川を横断する橋。走路（lateral 0）の上をくぐらせ、対岸まで架ける。
+  const span = 400;
+  const start = -40;
+  const deckY = 6.2;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(span, 0.8, 7.0), deckMaterial);
+  deck.position.set(start + span / 2, deckY, 0);
   deck.receiveShadow = true;
   group.add(deck);
 
   for (const side of [-1, 1]) {
-    const parapet = new THREE.Mesh(new THREE.BoxGeometry(span, 1.15, 0.28), steelMaterial);
-    parapet.position.set(-12 + span / 2, 5.05, side * 3.55);
+    const parapet = new THREE.Mesh(new THREE.BoxGeometry(span, 1.0, 0.28), steelMaterial);
+    parapet.position.set(start + span / 2, deckY + 0.82, side * 3.36);
     group.add(parapet);
   }
 
-  for (const x of [14, 44, 74, 104, 134]) {
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(3.2, 7.4, 4.2), pierMaterial);
-    pier.position.set(x, 0.4, 0);
+  for (const x of [20, 70, 120, 170, 220, 270, 320, 360]) {
+    const base = heightAt(x) - 0.6;
+    const height = deckY - 0.4 - base;
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(3.2, height, 4.2), pierMaterial);
+    pier.position.set(x, base + height / 2, 0);
     pier.castShadow = true;
     pier.receiveShadow = true;
     group.add(pier);
 
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.5, 5), pierMaterial);
-    cap.position.set(x, 3.95, 0);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.5, 4.8), pierMaterial);
+    cap.position.set(x, deckY - 0.55, 0);
     group.add(cap);
   }
 
-  // 左岸側の取り付け部。走路（±2.2m）を塞がないよう川側へ寄せる。
-  const abutment = new THREE.Mesh(new THREE.BoxGeometry(6, 4.6, 8.4), pierMaterial);
-  abutment.position.set(11, 1.9, 0);
+  const abutmentBase = heightAt(start);
+  const abutment = new THREE.Mesh(new THREE.BoxGeometry(10, 5.6, 8.4), pierMaterial);
+  abutment.position.set(start, abutmentBase + 2.8, 0);
   abutment.castShadow = true;
   group.add(abutment);
 
-  // 橋名板
+  // 橋名板（走路側から見える位置）
   const texture = makeLabelTexture(name, {
     width: 512,
     height: 128,
@@ -213,34 +219,44 @@ function buildBridge(name: string, accent: string): THREE.Group {
     fontSize: 52,
   });
   const plate = new THREE.Mesh(
-    new THREE.PlaneGeometry(6.4, 1.6),
+    new THREE.PlaneGeometry(5.4, 1.35),
     new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide }),
   );
-  plate.position.set(4, 5.6, 0);
+  plate.position.set(0, deckY + 0.05, 3.52);
   group.add(plate);
 
   return group;
 }
 
-function buildViaduct(): { group: THREE.Group; train: THREE.Group; offset: number } {
+function buildViaduct(heightAt: (lateral: number) => number): {
+  group: THREE.Group;
+  train: THREE.Group;
+  offset: number;
+} {
   const group = new THREE.Group();
   group.name = 'shinkansen';
 
-  const concrete = new THREE.MeshStandardMaterial({ color: 0x9b9c95, roughness: 0.92 });
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(200, 1.6, 9.4), concrete);
-  deck.position.set(70, 12.6, 0);
+  const concrete = new THREE.MeshStandardMaterial({ color: 0xa4a59d, roughness: 0.92 });
+  const deckLength = 460;
+  const deckCenter = 160;
+  const deckTop = 12.6;
+
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(deckLength, 1.6, 9.4), concrete);
+  deck.position.set(deckCenter, deckTop, 0);
   deck.castShadow = true;
   group.add(deck);
 
   for (const side of [-1, 1]) {
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(200, 1.6, 0.4), concrete);
-    wall.position.set(70, 14.1, side * 4.5);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(deckLength, 1.6, 0.4), concrete);
+    wall.position.set(deckCenter, deckTop + 1.5, side * 4.5);
     group.add(wall);
   }
 
-  for (const x of [-6, 26, 58, 90, 122, 154]) {
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(3.6, 12.4, 4.6), concrete);
-    pier.position.set(x, 5.8, 0);
+  for (const x of [-40, 10, 60, 110, 160, 210, 260, 310, 360]) {
+    const base = heightAt(x) - 0.5;
+    const height = deckTop - 0.8 - base;
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(3.6, height, 4.6), concrete);
+    pier.position.set(x, base + height / 2, 0);
     pier.castShadow = true;
     group.add(pier);
   }
@@ -252,26 +268,26 @@ function buildViaduct(): { group: THREE.Group; train: THREE.Group; offset: numbe
 
   for (let i = 0; i < 4; i += 1) {
     const body = new THREE.Mesh(new THREE.BoxGeometry(24, 2.6, 3.3), bodyMaterial);
-    body.position.set(i * 24.4 - 36, 15.3, 0);
+    body.position.set(i * 24.4 - 36, deckTop + 2.7, 0);
     train.add(body);
 
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(24, 0.22, 3.34), stripeMaterial);
-    stripe.position.set(i * 24.4 - 36, 15.1, 0);
+    stripe.position.set(i * 24.4 - 36, deckTop + 2.5, 0);
     train.add(stripe);
 
     const windows = new THREE.Mesh(new THREE.BoxGeometry(19, 0.5, 3.36), windowMaterial);
-    windows.position.set(i * 24.4 - 36, 15.9, 0);
+    windows.position.set(i * 24.4 - 36, deckTop + 3.3, 0);
     train.add(windows);
   }
 
-  train.position.set(190, 0.4, 0);
+  train.position.set(380, 0, 0);
   train.visible = false;
   group.add(train);
 
   return { group, train, offset: 0 };
 }
 
-function buildPark(): THREE.Group {
+function buildPark(groundY: number): THREE.Group {
   const group = new THREE.Group();
   group.name = 'park';
 
@@ -279,29 +295,29 @@ function buildPark(): THREE.Group {
   const lineMaterial = new THREE.MeshStandardMaterial({ color: 0xdfe4ce, roughness: 0.9 });
   const goalMaterial = new THREE.MeshStandardMaterial({ color: 0xe8ece4, roughness: 0.6 });
 
-  const field = new THREE.Mesh(new THREE.BoxGeometry(56, 0.06, 34), fieldMaterial);
-  field.position.set(-38, 0.03, 0);
+  // 河川敷の平坦面（lateral 26〜60）に沿って、走路と平行に置く。
+  const field = new THREE.Mesh(new THREE.BoxGeometry(34, 0.06, 56), fieldMaterial);
+  field.position.set(43, groundY + 0.03, 0);
   field.receiveShadow = true;
   group.add(field);
 
   for (const z of [-8, 8]) {
-    const line = new THREE.Mesh(new THREE.BoxGeometry(56, 0.02, 0.18), lineMaterial);
-    line.position.set(-38, 0.08, z);
+    const line = new THREE.Mesh(new THREE.BoxGeometry(34, 0.02, 0.18), lineMaterial);
+    line.position.set(43, groundY + 0.08, z);
     group.add(line);
   }
 
-  for (const z of [-16, 16]) {
+  for (const z of [-26, 26]) {
     const goal = new THREE.Group();
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 4.4), goalMaterial);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.18, 0.18), goalMaterial);
     bar.position.set(0, 2.1, 0);
     goal.add(bar);
-    for (const dz of [-2.1, 2.1]) {
+    for (const dx of [-2.1, 2.1]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.1, 0.18), goalMaterial);
-      post.position.set(0, 1.05, dz);
+      post.position.set(dx, 1.05, 0);
       goal.add(post);
     }
-    goal.position.set(-20, 0, z);
-    goal.rotation.y = Math.PI / 2;
+    goal.position.set(43, groundY, z);
     group.add(goal);
   }
 
@@ -309,7 +325,7 @@ function buildPark(): THREE.Group {
   const benchMaterial = new THREE.MeshStandardMaterial({ color: 0x6b5a45, roughness: 0.95 });
   for (const z of [-6, 6]) {
     const bench = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.42, 0.5), benchMaterial);
-    bench.position.set(-8, 0.5, z);
+    bench.position.set(34, groundY + 0.5, z);
     bench.castShadow = true;
     group.add(bench);
   }
