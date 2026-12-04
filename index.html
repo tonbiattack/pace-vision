@@ -164,7 +164,11 @@
               </span>
               <input id="gpx-input" type="file" accept=".gpx,application/gpx+xml,application/xml" />
             </label>
+            <button id="btn-map" class="btn btn-ghost btn-block" type="button">地図からコースを選ぶ</button>
             <button id="btn-sample" class="btn btn-ghost btn-block" type="button">サンプルコースに戻す</button>
+            <p class="settings-note">
+              地図はオンライン時のみ読み込みます（OpenStreetMap）。地図をクリックして経路をなぞると、その場所の簡略景観を自動生成します。
+            </p>
           </section>
 
           <section class="settings-group">
@@ -249,6 +253,38 @@
             </table>
           </div>
           <p id="compare-note" class="modal-note"></p>
+        </div>
+      </div>
+
+      <div id="map" class="modal map-modal" role="dialog" aria-modal="true" aria-labelledby="map-title" hidden>
+        <div class="modal-card modal-wide map-card">
+          <div class="settings-head">
+            <h2 id="map-title">地図からコースを作る</h2>
+            <button id="btn-close-map" class="icon-btn" type="button" aria-label="閉じる">×</button>
+          </div>
+          <p class="map-lead">
+            地図をクリックして経路をなぞります。2 地点以上で走行できます。ドラッグで移動、ホイールで拡大縮小。
+          </p>
+          <div id="map-canvas" class="map-canvas" role="application" aria-label="コース選択マップ">
+            <div id="map-tiles" class="map-tiles"></div>
+            <svg id="map-overlay" class="map-overlay" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
+            <p id="map-hint" class="map-hint"></p>
+            <div class="map-zoom">
+              <button id="btn-map-zoom-in" class="map-zoom-btn" type="button" aria-label="拡大">+</button>
+              <button id="btn-map-zoom-out" class="map-zoom-btn" type="button" aria-label="縮小">−</button>
+            </div>
+            <div class="map-attribution">
+              © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors
+            </div>
+          </div>
+          <div class="map-toolbar">
+            <span id="map-distance" class="map-distance">0 m</span>
+            <div class="map-actions">
+              <button id="btn-map-undo" class="btn btn-ghost" type="button" disabled>1つ戻す</button>
+              <button id="btn-map-clear" class="btn btn-ghost" type="button" disabled>クリア</button>
+              <button id="btn-map-apply" class="btn btn-primary" type="button" disabled>この経路で走る</button>
+            </div>
+          </div>
         </div>
       </div>
 

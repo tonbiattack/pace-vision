@@ -7,6 +7,9 @@ import { parseGpxFile } from './core/gpx';
 import { compareRun, parseActualRun, type ActualRun } from './core/actual-run';
 import { DEFAULT_PACE_SEC, clampPace, formatDistance, formatDuration, formatPace } from './core/pace';
 import { buildSampleCourse } from './core/sample';
+import { buildMapCourse } from './core/map-course';
+import { MapPicker, type MapPickerElements } from './map/map-picker';
+import type { LatLon } from './map/mercator';
 import { RunnerCamera } from './scene/camera';
 import { World } from './scene/world';
 import { Ui, type HudState } from './ui/ui';
@@ -36,6 +39,7 @@ export class App {
   private stopped = false;
   private lastStatus: RunStatus = 'ready';
   private actualRun: ActualRun | null = null;
+  private mapPicker: MapPicker | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -69,6 +73,7 @@ export class App {
       onActualFile: (file) => void this.loadActualFile(file),
       onSampleActual: () => void this.loadSampleActual(),
       onOpenCompare: () => this.openCompare(),
+      onOpenMap: () => this.openMap(),
       onToggleTimeOfDay: () => this.toggleTimeOfDay(),
       onSettingsChange: (settings) => this.applySettings(settings),
     });
@@ -332,6 +337,58 @@ export class App {
     this.ui.showComparison(compareRun(this.actualRun, this.engine.paceSecPerKm, this.course.totalDistanceM));
   }
 
+  private openMap(): void {
+    const modal = document.getElementById('map');
+    if (!modal) return;
+
+    this.ui.closeSettings();
+    modal.hidden = false;
+
+    if (!this.mapPicker) {
+      const element = <T extends Element>(id: string): T => {
+        const found = document.getElementById(id);
+        if (!found) throw new Error(`UI 要素が見つかりません: #${id}`);
+        return found as unknown as T;
+      };
+
+      const elements: MapPickerElements = {
+        view: element('map-canvas'),
+        layer: element('map-tiles'),
+        overlay: element<SVGSVGElement>('map-overlay'),
+        hint: element('map-hint'),
+        distance: element('map-distance'),
+        apply: element<HTMLButtonElement>('btn-map-apply'),
+        undo: element<HTMLButtonElement>('btn-map-undo'),
+        clear: element<HTMLButtonElement>('btn-map-clear'),
+        zoomIn: element<HTMLButtonElement>('btn-map-zoom-in'),
+        zoomOut: element<HTMLButtonElement>('btn-map-zoom-out'),
+      };
+      this.mapPicker = new MapPicker(elements, (points) => this.applyMapCourse(points));
+    }
+    this.mapPicker.open();
+  }
+
+  private closeMap(): void {
+    this.mapPicker?.close();
+    const modal = document.getElementById('map');
+    if (modal) modal.hidden = true;
+  }
+
+  private applyMapCourse(points: LatLon[]): void {
+    try {
+      const course = buildMapCourse(points);
+      this.replaceCourse(course);
+      this.mapPicker?.reset();
+      this.closeMap();
+      this.ui.toast(
+        `地図のコースを読み込みました（${formatDistance(course.totalDistanceM)}）`,
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'コースを作成できませんでした';
+      this.ui.toast(message, 'error');
+    }
+  }
+
   private replaceCourse(course: Course): void {
     const pace = this.engine.paceSecPerKm;
     this.engine.pause();
@@ -387,8 +444,10 @@ export class App {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
     if (target?.getAttribute('role') === 'slider') return;
 
-    const help = document.getElementById('help');
-    if (help && !help.hidden) return;
+    for (const id of ['help', 'compare', 'map']) {
+      const modal = document.getElementById(id);
+      if (modal && !modal.hidden) return;
+    }
     const settings = document.getElementById('settings');
     if (settings && settings.classList.contains('is-open') && event.key !== 'Escape') return;
 

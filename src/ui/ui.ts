@@ -37,6 +37,7 @@ export interface UiCallbacks {
   onActualFile: (file: File) => void;
   onSampleActual: () => void;
   onOpenCompare: () => void;
+  onOpenMap: () => void;
   onToggleTimeOfDay: () => void;
   onSettingsChange: (settings: UiSettings) => void;
 }
@@ -64,6 +65,7 @@ export class Ui {
     this.bindSettingsPanel();
     this.bindHelp();
     this.bindCompare();
+    this.bindMap();
     this.bindDropZone();
     this.bindProgress();
     this.setHudVisible(true);
@@ -493,7 +495,7 @@ export class Ui {
     add('距離', formatDistance(course.totalDistanceM));
     add('区間数', `${course.runs.length}`);
     add('目印', `${course.landmarks.length}`);
-    add('出典', course.source);
+    add('出典', course.source === 'sample' ? 'サンプル' : course.source === 'gpx' ? 'GPX' : '地図');
     detail.append(dl);
 
     if (course.warnings.length > 0) {
@@ -626,6 +628,28 @@ export class Ui {
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !modal.hidden) close();
     });
+  }
+
+  // -------------------------------------------------------------------- map
+
+  private bindMap(): void {
+    const modal = this.$('map');
+    this.$('btn-map').addEventListener('click', () => this.callbacks.onOpenMap());
+    this.$('btn-close-map').addEventListener('click', () => this.closeMap());
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal) this.closeMap();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !modal.hidden) this.closeMap();
+    });
+  }
+
+  closeMap(): void {
+    this.$('map').hidden = true;
+  }
+
+  closeSettings(): void {
+    this.$('btn-close-settings').click();
   }
 
   // ------------------------------------------------------------------- drop
