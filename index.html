@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="走り慣れたコースを一人称3Dで追体験し、目標ペースでの景色の流れをつかむためのペースビジョン。"
+    />
+    <title>Pace Vision — 目標ペースでコースを追体験</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1015'/%3E%3Cpath d='M6 22 L16 8 L26 22' stroke='%23b6f36b' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene" aria-label="一人称の3Dコースビュー"></canvas>
+      <div id="speed-lines" class="speed-lines" aria-hidden="true"></div>
+      <div class="vignette" aria-hidden="true"></div>
+
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">▲</span>
+          <span class="brand-name">PACE<span>VISION</span></span>
+          <span class="brand-sub">走り慣れたコースを、目標ペースで。</span>
+        </div>
+        <div class="course-meta">
+          <span id="course-name" class="course-name">読み込み中…</span>
+          <span id="course-distance" class="chip">—</span>
+        </div>
+        <div class="top-actions">
+          <button id="btn-daynight" class="icon-btn" type="button" title="昼夜を切り替える (N)" aria-label="昼夜を切り替える">
+            <span id="daynight-icon">☀</span>
+          </button>
+          <button id="btn-help" class="icon-btn" type="button" title="操作説明 (?)" aria-label="操作説明">?</button>
+          <button id="btn-settings" class="icon-btn" type="button" title="設定" aria-label="設定">⚙</button>
+        </div>
+      </header>
+
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+      <div id="loading" class="loading">
+        <div class="spinner" aria-hidden="true"></div>
+        <p id="loading-text">コースを生成しています…</p>
+      </div>
+
+      <button id="btn-show-hud" class="show-hud" type="button" hidden>HUD を表示</button>
+
+      <section id="panel" class="panel" aria-label="走行コントロール">
+        <div class="progress-row">
+          <div
+            id="progress"
+            class="progress"
+            role="slider"
+            tabindex="0"
+            aria-label="コース上の位置"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <div class="progress-track">
+              <div id="progress-fill" class="progress-fill"></div>
+            </div>
+            <div id="progress-marks" class="progress-marks"></div>
+            <div id="progress-thumb" class="progress-thumb"></div>
+          </div>
+          <div id="progress-labels" class="progress-labels"></div>
+        </div>
+
+        <div class="hud">
+          <div class="hud-controls">
+            <button id="btn-play" class="btn btn-primary" type="button">
+              <span id="play-icon" class="play-icon">▶</span>
+              <span id="play-label">開始</span>
+            </button>
+            <button id="btn-reset" class="btn btn-ghost" type="button" title="リセット (R)" aria-label="リセット">⟲</button>
+            <div class="seek-group" role="group" aria-label="位置の微調整">
+              <button id="btn-back" class="btn btn-ghost" type="button" title="50m戻る (←)">−50</button>
+              <button id="btn-fwd" class="btn btn-ghost" type="button" title="50m進む (→)">+50</button>
+            </div>
+          </div>
+
+          <div class="stats">
+            <div class="stat">
+              <span class="stat-label">距離</span>
+              <span class="stat-value" id="stat-distance">0 m</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">経過</span>
+              <span class="stat-value" id="stat-elapsed">0:00</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">残り</span>
+              <span class="stat-value" id="stat-remaining">—</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">時速</span>
+              <span class="stat-value" id="stat-speed">0.0<small>km/h</small></span>
+            </div>
+            <div class="stat stat-accent">
+              <span class="stat-label">目標ペース</span>
+              <span class="stat-value" id="stat-pace">6:00<small>/km</small></span>
+            </div>
+          </div>
+
+          <div class="pace-row">
+            <span class="pace-caption">ペース</span>
+            <div id="presets" class="presets" role="group" aria-label="ペースのプリセット"></div>
+            <form id="pace-form" class="pace-form" novalidate>
+              <label class="sr-only" for="pace-input">目標ペース（分:秒）</label>
+              <input
+                id="pace-input"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="6"
+                value="6:00"
+              />
+              <span class="pace-unit">/km</span>
+            </form>
+            <span id="pace-hint" class="pace-hint">3:00〜10:00</span>
+          </div>
+        </div>
+      </section>
+
+      <aside id="settings" class="settings" aria-label="設定" hidden>
+        <div class="settings-head">
+          <h2>設定</h2>
+          <button id="btn-close-settings" class="icon-btn" type="button" aria-label="閉じる">×</button>
+        </div>
+
+        <div class="settings-body">
+          <section class="settings-group">
+            <h3>表示</h3>
+            <label class="toggle-row">
+              <span>
+                <strong>視点の上下動</strong>
+                <small>走行に合わせた弱い揺れ。酔いやすい場合はオフ。</small>
+              </span>
+              <input id="opt-bob" type="checkbox" checked />
+            </label>
+            <label class="toggle-row">
+              <span>
+                <strong>速度演出</strong>
+                <small>速いペースほど視界を広げる誇張表現。既定はオフ。</small>
+              </span>
+              <input id="opt-exaggeration" type="checkbox" />
+            </label>
+            <label class="range-row" for="opt-fov">
+              <span>
+                <strong>画角（FOV）</strong>
+                <small><span id="fov-value">68</span>°</small>
+              </span>
+              <input id="opt-fov" type="range" min="50" max="100" step="1" value="68" />
+            </label>
+          </section>
+
+          <section class="settings-group">
+            <h3>コース</h3>
+            <div id="course-detail" class="course-detail">—</div>
+            <label class="file-row">
+              <span>
+                <strong>GPX を読み込む</strong>
+                <small>10MB / 10万点まで。ブラウザ内で解析し、外部送信しません。</small>
+              </span>
+              <input id="gpx-input" type="file" accept=".gpx,application/gpx+xml,application/xml" />
+            </label>
+            <button id="btn-sample" class="btn btn-ghost btn-block" type="button">サンプルコースに戻す</button>
+          </section>
+
+          <section class="settings-group settings-about">
+            <h3>このアプリについて</h3>
+            <p>
+              走り慣れたコースを簡略化した3D空間で追体験し、目標ペースでの景色の流れや目印までの時間をイメージするためのツールです。トレーニング効果や実走の体感一致は保証しません。
+            </p>
+            <p class="attribution">
+              サンプルの橋・河川の位置は
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>
+              （ODbL）を参照した近似です。経路は測量値ではありません。
+            </p>
+          </section>
+        </div>
+      </aside>
+
+      <div id="help" class="modal" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+        <div class="modal-card">
+          <div class="settings-head">
+            <h2 id="help-title">操作説明</h2>
+            <button id="btn-close-help" class="icon-btn" type="button" aria-label="閉じる">×</button>
+          </div>
+          <div class="help-body">
+            <p class="help-lead">
+              走行は自動前進です。目標ペースを変えると、同じコースを違う速さで追体験できます。
+            </p>
+            <dl class="keys">
+              <div><dt><kbd>Space</kbd></dt><dd>開始 / 一時停止 / 再開</dd></div>
+              <div><dt><kbd>R</kbd></dt><dd>リセット</dd></div>
+              <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>50m 戻る / 進む</dd></div>
+              <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>ペースを ±5秒/km</dd></div>
+              <div><dt><kbd>+</kbd> <kbd>-</kbd></dt><dd>ペースを ±1秒/km</dd></div>
+              <div><dt><kbd>H</kbd></dt><dd>HUD 表示の切り替え</dd></div>
+              <div><dt><kbd>N</kbd></dt><dd>昼 / 夜の切り替え</dd></div>
+              <div><dt><kbd>?</kbd></dt><dd>このヘルプ</dd></div>
+            </dl>
+            <p class="help-note">
+              一時停止中は距離も時間も進みません。走行中にペースを変えても位置は飛びません。タブを離れると自動で一時停止し、戻ると再開します。
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div id="drop-overlay" class="drop-overlay" hidden>
+        <div class="drop-card">
+          <span class="drop-icon">⇩</span>
+          <strong>GPX をドロップ</strong>
+          <small>ブラウザ内で解析します</small>
+        </div>
+      </div>
+
+      <div id="fatal" class="fatal" hidden>
+        <div class="fatal-card">
+          <h1>描画を開始できませんでした</h1>
+          <p id="fatal-message">WebGL を利用できるブラウザで開いてください。</p>
+        </div>
+      </div>
+
+      <noscript>このアプリの実行には JavaScript が必要です。</noscript>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
